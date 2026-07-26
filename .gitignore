@@ -1,0 +1,36 @@
+# ============ 個人データ（絶対にコミット禁止） ============
+# Timeline / GPS の実データはリポジトリのルートに置いても Git には含めない
+/*.json
+/*.gpx
+/*.kml
+/*.kmz
+/*.xlsx
+/sample/
+/samples/
+/data/
+/testdata/
+/personal/
+
+# ============ OS 生成物 ============
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# ============ エディタ ============
+.vscode/
+.idea/
+*.swp
+*~
+
+# ============ ログ・一時ファイル ============
+*.log
+*.tmp
+*.bak
+/scratchpad/
+
+# ============ Public リポジトリ限定除外 ============
+# 内部仕様書は Public に含めない
+timeline_map_viewer_spec.md
+timeline_map_viewer_spec_decisions.md
+*_spec.md
+*_decisions.md
