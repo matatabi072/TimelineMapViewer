@@ -25,12 +25,14 @@
 | 形式 | 拡張子 | 主に取り出される情報 |
 |---|---|---|
 | Google タイムライン | `.json` | 訪問場所、移動区間、経路点、住所、移動手段、信頼度 |
-| GPS 軌跡（GPX） | `.gpx` | ウェイポイント、トラック点、標高、時刻 |
-| KML | `.kml` | Point / LineString / Polygon、時刻（TimeStamp/TimeSpan/gx:Track）、スタイル |
+| GPS 軌跡（GPX） | `.gpx` | ウェイポイント（`wpt`）、トラック（`trk`/`trkpt`）、ルート（`rte`/`rtept`）、標高、時刻 |
+| KML | `.kml` | Point / LineString / Polygon、時刻（TimeStamp/TimeSpan/gx:Track）、線の色 |
 | KMZ | `.kmz` | KML 相当＋アイコン画像（クリック時に遅延展開） |
 | Excel（変換済み） | `.xlsx` | 「時系列」「経路点」シートを読み込み |
 
 各形式で取れる項目には差があります。取れない項目は詳細欄で「取得不能」または「データ無し」と明示されます。
+
+GPX のトラック / ルート、KML の LineString / Polygon は、**線と、その頂点それぞれの点の両方**として読み込まれます。そのため同じ経路を GPX と KML のどちらで読み込んでも件数が一致します。
 
 ---
 
@@ -50,11 +52,13 @@
 
 ## 主な設計上の判断
 
-- **UI とデータ処理の分離**: パース・フィルタ・GPS 補正は Web Worker で実行し、メインスレッド（UI）を極力ブロックしません。Worker は HTML にインライン化して `file://` でも起動できます。
+- **UI とデータ処理の分離**: フィルタ・GPS 補正・統計、および JSON / XLSX のパースは Web Worker で実行し、メインスレッド（UI）を極力ブロックしません。Worker は HTML にインライン化して `file://` でも起動できます。
+- **XML の解析はメインスレッド**: GPX / KML / KMZ の解析には `DOMParser` が必要ですが、これは Web Worker には存在しません。そのため XML 系の解析のみメインスレッド（`js/xml-parsers.js`）で行い、結果の配列を Worker に渡してフィルタします。XLSX を SheetJS でメイン側から扱うのと同じ構成です。
 - **表示前フィルタリング**: 読み込んだ全件をそのまま描画するのではなく、フィルター条件を適用した結果だけを描画します。
 - **描画上限の警告**: マーカーが 5,000 件を超える場合は最新分のみ描画し、明示的な「全て表示」で全件描画に切り替えます。
 - **時刻不明データの扱い**: KML の Placemark など時刻を持たないデータは「時刻不明」として区別し、期間フィルターの対象からは外れます（含めるかは選択可能）。
 - **HTML サニタイズ**: KML の `<description>` に含まれ得る HTML は DOMPurify で無害化してから表示します。
+- **KML の色の変換**: KML の `<color>` は `aabbggrr`（16 進・RGB が逆順・不透明度が先頭）という独自形式のため、CSS の `#rrggbb` と不透明度に変換してから描画に用います。
 - **KMZ アイコンの遅延取得**: 初期描画では汎用マーカーを表示し、詳細を開いたタイミングで KMZ 内のアイコン画像だけを解凍します。
 - **完全同梱**: 必要な JS ライブラリ（Leaflet / SheetJS / JSZip / DOMPurify）はすべて `vendor/` 配下に同梱しており、CDN 参照はありません。
 
@@ -68,7 +72,8 @@ TimelineMapViewer/
 ├── style.css
 ├── js/
 │   ├── main.js              … UI・Leaflet・Worker 通信・KMZ 解凍・手動編集
-│   ├── worker.js            … データ処理（各形式パース・フィルタ・GPS 補正）
+│   ├── worker.js            … データ処理（JSON/XLSX パース・フィルタ・GPS 補正・統計）
+│   ├── xml-parsers.js       … GPX / KML の解析（DOMParser 依存のためメインスレッド）
 │   └── datetime-picker.js   … Google カレンダー風の日時ピッカー
 └── vendor/
     ├── leaflet/
