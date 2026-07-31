@@ -103,7 +103,8 @@ function addLayerFor(f, coords, bounds) {
   } else if (f.kind === 'line') {
     const line = L.polyline(coords, {
       color: (f.style && f.style.color) || colorFor(f.category),
-      weight: 3, opacity: 0.75
+      weight: 3,
+      opacity: (f.style && f.style.opacity != null) ? f.style.opacity : 0.75
     });
     line.on('click', () => showDetail(f, line));
     line.addTo(drawLayer);
@@ -111,7 +112,8 @@ function addLayerFor(f, coords, bounds) {
   } else if (f.kind === 'polygon') {
     const poly = L.polygon(coords, {
       color: (f.style && f.style.color) || colorFor(f.category),
-      weight: 2, fillOpacity: 0.15
+      weight: 2, fillOpacity: 0.15,
+      opacity: (f.style && f.style.opacity != null) ? f.style.opacity : 1
     });
     poly.on('click', () => showDetail(f, poly));
     poly.addTo(drawLayer);
@@ -379,13 +381,10 @@ async function handleFiles(files) {
         const res = await callWorker({ type: 'parse', kind: 'json', name: file.name, text });
         features = res.features;
       } else if (ext === 'gpx') {
-        const text = await file.text();
-        const res = await callWorker({ type: 'parse', kind: 'gpx', name: file.name, text });
-        features = res.features;
+        // XML 系は Worker に DOMParser が無いためメインスレッドで解析する
+        features = parseGpx(await file.text());
       } else if (ext === 'kml') {
-        const text = await file.text();
-        const res = await callWorker({ type: 'parse', kind: 'kml', name: file.name, text });
-        features = res.features;
+        features = parseKml(await file.text(), null);
       } else if (ext === 'kmz') {
         const zip = await JSZip.loadAsync(await file.arrayBuffer());
         // 主要 KML を探す（doc.kml か最初の .kml）
@@ -396,10 +395,9 @@ async function handleFiles(files) {
         state.kmzArchives.set(kmzId, zip);
         const iconMap = {};   // { iconRef: true } — 名前だけ渡す（実体は遅延取得）
         Object.keys(zip.files).forEach(n => { if (/\.(png|jpg|jpeg|gif|svg)$/i.test(n)) iconMap[n] = true; });
-        const res = await callWorker({ type: 'parse', kind: 'kmz', name: file.name, kmlText, iconMap });
+        features = parseKml(kmlText, iconMap);
         // KMZ 由来 feature に kmzId を紐付けておく（アイコン解決用）
-        res.features.forEach(f => { f._kmzId = kmzId; });
-        features = res.features;
+        features.forEach(f => { f._kmzId = kmzId; });
       } else if (ext === 'xlsx') {
         const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
         const sheets = wb.SheetNames.map(name => ({
@@ -411,11 +409,13 @@ async function handleFiles(files) {
       } else {
         throw new Error(`未対応の拡張子: .${ext}`);
       }
+      console.log(`[TLMV] ${file.name} (.${ext}) -> ${features.length} 件`);
       // 大量配列の spread は RangeError を起こすので chunk 化して push
       for (let i = 0; i < features.length; i += 5000) {
         Array.prototype.push.apply(newFeatures, features.slice(i, i + 5000));
       }
     } catch (e) {
+      console.error(`[TLMV] ${file.name} 読込エラー:`, e);
       status.textContent = `[${file.name}] エラー: ${e.message}`;
       continue;
     }
@@ -427,7 +427,7 @@ async function handleFiles(files) {
   document.getElementById('statLoaded').textContent = state.allFeatures.length.toLocaleString();
 
   if (newFeatures.length === 0) {
-    status.textContent = `読込完了だが 0 件でした。JSON の中身が想定と違う可能性があります（F12 → Console でエラー確認してください）。`;
+    status.textContent = `読込完了だが 0 件でした。ファイルの中身が想定と違う可能性があります（F12 → Console でエラー確認してください）。`;
     return;
   }
 
